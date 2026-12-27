@@ -1,9 +1,11 @@
-import {Chess,START,P,N,B,R,Q,K,VALUES,NAMES,sqName,parseSq} from './engine.js';
+import {Chess,START,P,N,B,R,Q,K,VALUES,NAMES,LETTERS,sqName,parseSq} from './engine.js';
 import {analyze} from './analysis.js';
 import {Renderer} from './render.js';
 import {installPieceDefs,pieceSVG} from './pieces.js';
 import {GAMES} from './games.js';
 import {chooseMove} from './ai.js';
+import {computeBoardHorizons} from './horizons.js';
+import {Cognition,STAGES,PIECE_TYPES,evaluateMove,geometryLabel} from './cognition.js';
 
 const $=id=>document.getElementById(id);
 installPieceDefs();
@@ -91,7 +93,7 @@ const view=s=>S.flipped?63-s:s;
 function place(el,s){const v=view(s);el.style.left=((v&7)*12.5)+'%';el.style.top=((v>>3)*12.5)+'%';}
 
 function canMove(){
- return !S.status?.over&&S.mode!=='replay'&&!S.thinking&&!S.pendingPromotion&&
+ return !S.status?.over&&S.mode!=='replay'&&S.mode!=='lab'&&!S.thinking&&!S.pendingPromotion&&
  (S.mode==='local'||S.game.turn===S.human);
 }
 function selectedMoves(){return S.selected===null?[]:S.legal.filter(m=>m.from===S.selected);}
@@ -146,6 +148,7 @@ function renderBoard(animation=null){
    h.setAttribute('aria-label',sqName(s)+(p?', '+colorName(Math.sign(p))+' '+NAMES[Math.abs(p)]:', empty')+(dest.has(s)?', legal move':''));
    h.setAttribute('aria-selected',String(S.selected===s));
  }
+ decorateTrainingBoard();
  if(animation){
    const animate=(from,to)=>{
      const el=$('pieces').querySelector('[data-piece="'+to+'"]');
@@ -153,7 +156,9 @@ function renderBoard(animation=null){
      const a=view(from),b=view(to);
      const dx=((a&7)-(b&7))*100,dy=((a>>3)-(b>>3))*100;
      el.classList.add('moving');
-     el.animate([{transform:'translate('+dx+'%,'+dy+'%) scale(1.04)'},{transform:'translate(0,0) scale(1)'}],
+     const frames=[{transform:'translate('+dx+'%,'+dy+'%) scale(1.04)'},{transform:'translate(0,0) scale(1)'}];
+     if(S.lens==='bands'&&Math.abs(animation.piece)===N)frames.splice(1,0,{transform:'translate('+(dx*.5)+'%,'+(dy*.5-18)+'%) scale(1.1)',offset:.5});
+     el.animate(frames,
        {duration:260,easing:'cubic-bezier(.2,.75,.25,1)'}).finished.then(()=>el.classList.remove('moving')).catch(()=>{});
    };
    animate(animation.from,animation.to);
@@ -170,7 +175,13 @@ function renderLight(){
    display.make(S.preview);
  }
  const a=analyze(display);
- renderer.set({analysis:a,board:display.board,lens:S.lens,flipped:S.flipped,selected:S.selected,preview:!!S.preview});
+ let beamLens=S.lens;
+ if(S.mode==='lab')beamLens='crystal';
+ else if(S.lens==='bands')beamLens=cognition.settings.stage===1?'battlefield':'crystal';
+ const bands=bandState(display);
+ $('board').classList.toggle('has-bands',!!bands||(S.mode==='lab')||(S.lens==='bands'&&cognition.settings.stage!==4));
+ renderer.set({analysis:a,board:display.board,lens:S.lens,beamLens,flipped:S.flipped,selected:S.selected,preview:!!S.preview,bands});
+ renderTraining();
  const total=64;
  const bar=$('territoryBar');
  bar.querySelector('.tw').style.width=(a.w/total*100)+'%';
@@ -274,6 +285,7 @@ function renderUI(){
  }
  renderHistory();
  renderReplay();
+ renderTrainingUI();
 }
 
 function renderHistory(){
@@ -312,13 +324,16 @@ const lensText={
  battlefield:'Every piece casts light across the squares it controls.',
  tension:'Contested squares, threatened pieces, and checks stand out.',
  xray:'Dashed rays reveal hidden pins and skewers. Gold rings mark pinned pieces.',
- crystal:'Pure crystal. All attack beams and territory light are hidden.'
+ crystal:'Pure crystal. All attack beams and territory light are hidden.',
+ bands:'Correlating bands show which enemy pieces can be captured in one to three moves.'
 };
 function setLens(lens){
+ const changed=S.lens!==lens;
  S.lens=lens;
+ if(changed){clearPrediction();T.hover=null;T.inspect=null;T.pulseAt=0;T.postUntil=0;armHesitation();}
  document.querySelectorAll('[data-lens]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lens===lens)));
  const a=renderLight();
- let text=lensText[lens];
+ let text=lens==='bands'?STAGES[cognition.settings.stage].description:lensText[lens];
  if(lens==='xray')text+=' '+a.pins.size+' '+(a.pins.size===1?'pin':'pins')+', '+a.skewers.size+' '+(a.skewers.size===1?'skewer':'skewers')+'.';
  $('lensDescription').textContent=text;
 }
@@ -329,7 +344,7 @@ function renderAll(animation=null){renderBoard(animation);renderUI();if(S.lens==
 function cancelAI(){
  aiToken++;clearTimeout(aiTimer);aiTimer=null;S.thinking=false;
 }
-function clearSelection(){S.selected=null;S.preview=null;}
+function clearSelection(){S.selected=null;S.preview=null;if(typeof T!=='undefined'){clearPrediction();T.inspect=null;}}
 function cancelDrag(){
  if(drag?.floating)drag.floating.remove();
  drag=null;
@@ -342,6 +357,8 @@ function stopReplay(){
  S.playing=false;clearTimeout(replayTimer);replayTimer=null;
 }
 function resetGame(){
+ if(S.mode==='lab'){newDrill();return;}
+ resetTrainingTurn();
  cancelAI();stopReplay();cancelDrag();closePromotion();clearSelection();
  S.game=new Chess();S.records=[];S.keys=[S.game.key()];S.previewMode=false;
  S.flipped=S.mode==='ai'&&S.human===-1;
@@ -355,9 +372,11 @@ function snapshot(){
 }
 function switchMode(mode){
  if(mode===S.mode)return;
+ stopLabTimer();resetTrainingTurn();
  cancelAI();stopReplay();cancelDrag();closePromotion();clearSelection();
- sessions[S.mode]=snapshot();
+ if(S.mode!=='lab')sessions[S.mode]=snapshot();
  S.mode=mode;
+ if(mode==='lab'){newDrill();return;}
  const saved=sessions[mode];
  if(saved){
    S.game=new Chess(saved.game);S.records=saved.records;S.keys=saved.keys;S.flipped=saved.flipped;
@@ -370,16 +389,19 @@ function switchMode(mode){
 
 function applyMove(m,animate=true,audible=true){
  const before=S.game.fen();
+ const trainingRecord=trainingBeforeMove(m);
  const san=S.game.san(m,S.game.legal());
  S.game.make(m);
  S.records.push({move:{...m},san,before,after:S.game.fen()});
  S.keys.push(S.game.key());
  clearSelection();
  refreshLogic();
+ trainingAfterMove(m,trainingRecord);
  if(S.mode==='local'&&S.autoFlip){S.flipped=S.game.turn===-1;}
  renderAll(animate?m:null);
  if(audible){
    sound(m.captured?'capture':'move');
+   if(m.captured&&S.lens==='bands'&&cognition.settings.stage!==4)horizonSound([1]);
    if(S.status.type==='checkmate')sound('checkmate');
    else if(S.status.check)sound('check');
  }
@@ -446,6 +468,7 @@ function canUndo(){
  return S.records.some(r=>Math.sign(r.move.piece)===S.human);
 }
 function restore(count){
+ resetTrainingTurn();
  S.records=S.records.slice(0,count);
  S.keys=S.keys.slice(0,count+1);
  S.game=new Chess(count?S.records[count-1].after:START);
@@ -478,6 +501,7 @@ function prepareReplay(){
  }
 }
 function loadReplay(index){
+ stopLabTimer();resetTrainingTurn();
  cancelAI();stopReplay();cancelDrag();closePromotion();clearSelection();
  S.mode='replay';S.replayIndex=index;S.flipped=false;S.previewMode=false;
  prepareReplay();
@@ -487,6 +511,7 @@ function loadReplay(index){
 }
 function seekReplay(n,animate=false){
  if(S.mode!=='replay')return;
+ resetTrainingTurn();
  n=Math.max(0,Math.min(S.replay.length,n));
  const prev=S.records.length;
  cancelDrag();clearSelection();
@@ -558,14 +583,62 @@ function setPreview(m){
  if(S.preview===m)return;
  if(S.preview&&m&&S.preview.from===m.from&&S.preview.to===m.to)return;
  S.preview=m||null;
+ if(S.preview&&S.lens==='bands'&&cognition.settings.stage!==4&&!T.pending){
+   const g=S.game.clone();g.make(S.preview);
+   const h=getHorizons(g).pieces[S.preview.to];
+   if(h)horizonSound(h.targets.length?[h.targets[0].depth]:[]);
+ }
  renderBoard();renderUI();
 }
 function select(s){
  S.selected=s;S.preview=null;
- sound('select');renderBoard();renderUI();
+ beginPrediction(s);
+ if(!(S.lens==='bands'&&cognition.settings.stage!==4))sound('select');
+ if(S.lens==='bands'&&cognition.settings.stage!==4){
+   const turn=S.game.fen();
+   if(T.peripheralTurn!==turn){
+     T.peripheralTurn=turn;
+     const c=Math.sign(S.game.board[s]);
+     let peripheral=null;
+     const checks=analyze(S.game).checks;
+     const ownCheck=checks.find(x=>Math.sign(S.game.board[x.king])===c);
+     if(ownCheck)peripheral=ownCheck.king;
+     else{
+       for(const r of analyze(S.game).rays){
+         if(r.color===-c&&[B,R,Q].includes(r.type)&&S.game.board[r.to]*c>0&&r.to!==s&&
+            ((r.to&7)<=1||(r.to&7)>=6)){peripheral=r.to;break;}
+       }
+     }
+     T.peripheral=peripheral;T.peripheralAt=performance.now();
+   }
+ }
+ renderBoard();renderUI();
+}
+function inspectBands(s){
+ if(S.lens!=='bands'||S.mode==='lab'||cognition.settings.stage===4)return false;
+ if(S.game.board[s]){
+   // Cycle through attackers when tapping an enemy piece that cannot be captured now.
+   const threats=getHorizons().threats[s];
+   if(threats.length){
+     const i=threats.findIndex(t=>t.from===T.inspect);
+     T.inspect=threats[(i+1)%threats.length].from;
+   }else T.inspect=T.inspect===s?null:s;
+   S.selected=null;S.preview=null;clearPrediction();
+   if(cognition.settings.predict&&S.mode!=='replay'){
+     const inspected=T.inspect;
+     T.pending=true;
+     T.predictTimer=setTimeout(()=>{
+       clearPrediction();T.flashAt=performance.now();
+       soundForPiece(inspected);renderLight();renderTraining();
+     },1200);
+   }else soundForPiece(T.inspect);
+   renderBoard();renderUI();return true;
+ }
+ if(T.inspect!==null){T.inspect=null;renderBoard();renderUI();return true;}
+ return false;
 }
 function activate(s,wasSelected=false){
- if(!canMove())return;
+ if(!canMove()){inspectBands(s);return;}
  const p=S.game.board[s];
  const m=moveTo(s);
  if(m){
@@ -576,6 +649,7 @@ function activate(s,wasSelected=false){
    if(S.selected===s&&wasSelected){clearSelection();renderBoard();renderUI();}
    else select(s);
  }else{
+   if(inspectBands(s))return;
    clearSelection();renderBoard();renderUI();
  }
 }
@@ -679,7 +753,7 @@ function renderSetup(){
  document.querySelectorAll('[data-setup-level]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.setupLevel===setup.level)));
  document.querySelectorAll('[data-setup-side]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.setupSide)===setup.human)));
  $('setupAI').hidden=setup.mode!=='ai';
- $('startBtn').textContent=setup.mode==='replay'?'Start replay':'Start game';
+ $('startBtn').textContent=setup.mode==='replay'?'Start replay':setup.mode==='lab'?'Start drill':'Start game';
 }
 function openNew(){
  stopReplay();renderReplay();
@@ -691,6 +765,7 @@ document.querySelectorAll('[data-setup-mode]').forEach(b=>b.addEventListener('cl
 document.querySelectorAll('[data-setup-level]').forEach(b=>b.addEventListener('click',()=>{setup.level=b.dataset.setupLevel;renderSetup();}));
 document.querySelectorAll('[data-setup-side]').forEach(b=>b.addEventListener('click',()=>{setup.human=Number(b.dataset.setupSide);renderSetup();}));
 $('startBtn').addEventListener('click',()=>{
+ stopLabTimer();
  S.mode=setup.mode;S.level=setup.level;S.human=setup.human;savePrefs();
  delete sessions[S.mode];
  $('newDialog').close();resetGame();
@@ -735,8 +810,8 @@ $('scrubber').addEventListener('input',e=>{stopReplay();seekReplay(Number(e.targ
 document.addEventListener('keydown',e=>{
  if(document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey)return;
  if(e.target.matches('input,select,textarea'))return;
- if(['1','2','3','4'].includes(e.key)){setLens(['battlefield','tension','xray','crystal'][Number(e.key)-1]);return;}
- if(e.key==='Escape'){clearSelection();renderBoard();renderUI();return;}
+ if(['1','2','3','4','5'].includes(e.key)){setLens(['battlefield','tension','xray','crystal','bands'][Number(e.key)-1]);return;}
+ if(e.key==='Escape'){clearSelection();clearPrediction();T.inspect=null;renderBoard();renderUI();return;}
  const focused=e.target.closest?.('.square');
  if(S.mode==='replay'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
    e.preventDefault();stopReplay();seekReplay(S.records.length+(e.key==='ArrowRight'?1:-1),e.key==='ArrowRight');return;
@@ -758,16 +833,438 @@ function toast(message){
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,2400);
 }
 
+
+/* Glass Chess v2 — cognitive training */
+let trainingStorage=null;
+try{trainingStorage=window.localStorage;}catch{}
+const cognition=new Cognition(trainingStorage);
+const T={
+ hover:null,inspect:null,pending:false,predictTimer:null,flashAt:0,
+ pulseAt:0,pulseTimer:null,hesitationTimer:null,turnStarted:performance.now(),
+ postUntil:0,postTimer:null,lab:null,labTimer:null,labChoice:'2',labPace:0,
+ peripheral:null,peripheralAt:0,peripheralTurn:'',lastSound:0,cache:new Map()
+};
+
+function bandActive(){return S.mode==='lab'||S.lens==='bands';}
+function getHorizons(g=S.game){
+ const key=g.fen();
+ if(T.cache.has(key))return T.cache.get(key);
+ const data=computeBoardHorizons(g);
+ T.cache.set(key,data);
+ if(T.cache.size>40)T.cache.delete(T.cache.keys().next().value);
+ return data;
+}
+function horizonSound(depths){
+ if(!S.sound||!audio||audio.state!=='running')return;
+ const unique=[...new Set(depths)].filter(d=>d>=1&&d<=3).sort();
+ const now=performance.now();
+ if(now-T.lastSound<90)return;
+ T.lastSound=now;
+ unique.forEach((d,i)=>{
+   const delay=i*.075;
+   if(d===1){
+     tone(1046.5,delay,.32,.025);
+     tone(2093,delay,.16,.009);
+   }else if(d===2){
+     tone(523.25,delay,.48,.022,'triangle');
+     tone(783.99,delay+.015,.52,.018);
+   }else{
+     tone(130.81,delay,.65,.045);
+     tone(261.63,delay+.015,.55,.02);
+   }
+ });
+}
+function soundForPiece(s){
+ if(!bandActive()||s===null||s===undefined)return;
+ const h=getHorizons().pieces[s];
+ if(h)horizonSound(h.targets.map(t=>t.depth));
+}
+
+function clearPrediction(){
+ clearTimeout(T.predictTimer);T.predictTimer=null;T.pending=false;
+}
+function beginPrediction(s){
+ clearPrediction();
+ T.inspect=null;
+ if(S.mode==='lab'||S.lens!=='bands'||cognition.settings.stage===4)return;
+ if(cognition.settings.predict){
+   T.pending=true;
+   T.predictTimer=setTimeout(()=>revealPrediction(),1200);
+ }else soundForPiece(s);
+}
+function revealPrediction(playSound=true){
+ if(!T.pending)return;
+ clearPrediction();
+ T.flashAt=performance.now();
+ if(playSound)soundForPiece(S.selected!==null?S.selected:T.inspect);
+ renderLight();renderTraining();
+}
+function pulseBands(){
+ if(S.lens!=='bands'||cognition.settings.stage!==3||S.mode==='lab')return;
+ T.pulseAt=performance.now();
+ clearTimeout(T.pulseTimer);
+ renderLight();renderTraining();
+ T.pulseTimer=setTimeout(()=>{T.pulseAt=0;renderLight();renderTraining();},3250);
+}
+function armHesitation(){
+ clearTimeout(T.hesitationTimer);T.hesitationTimer=null;
+ T.turnStarted=performance.now();
+ if(S.lens!=='bands'||cognition.settings.stage!==3||!canMove())return;
+ T.hesitationTimer=setTimeout(()=>{
+   if(canMove()&&S.lens==='bands'&&cognition.settings.stage===3)pulseBands();
+ },4000);
+}
+function resetTrainingTurn(){
+ clearPrediction();
+ T.hover=null;T.inspect=null;T.pulseAt=0;
+ clearTimeout(T.pulseTimer);
+ clearTimeout(T.postTimer);T.postUntil=0;
+ armHesitation();
+}
+function showPostCheck(){
+ if(S.mode==='lab')return;
+ T.postUntil=performance.now()+2600;
+ T.flashAt=performance.now();
+ clearTimeout(T.postTimer);
+ T.postTimer=setTimeout(()=>{T.postUntil=0;renderLight();renderTraining();},2650);
+ renderLight();renderTraining();
+}
+function trainingBeforeMove(m){
+ if(S.mode==='lab'||S.mode==='replay')return null;
+ const human=S.mode==='local'||(S.mode==='ai'&&Math.sign(m.piece)===S.human);
+ if(!human)return null;
+ const data=S.lens==='bands'?getHorizons():null;
+ return {evaluation:evaluateMove(S.game,m,data),elapsed:performance.now()-T.turnStarted};
+}
+function trainingAfterMove(m,record){
+ resetTrainingTurn();
+ if(!record||S.lens!=='bands')return;
+ const stage=cognition.settings.stage;
+ if(stage===3){
+   cognition.recordMove(record.evaluation);
+   if(!record.evaluation.accurate){
+     pulseBands();
+     const key=record.evaluation.geometry;
+     if(key&&cognition.settings.adaptive){cognition.recordGeometry(key,false);cognition.save();}
+   }
+ }
+ if(stage===4&&cognition.settings.postCheck)showPostCheck();
+}
+
+function bandState(display){
+ if(!bandActive())return null;
+ if(S.mode==='lab'){
+   const l=T.lab;
+   if(!l||!l.result)return null;
+   return {data:getHorizons(display),focus:l.drill.start,only:l.drill.start,opacity:1,
+     flashAt:T.flashAt,contrast:cognition.settings.contrast,feedback:l.result};
+ }
+ const stage=cognition.settings.stage;
+ const checking=stage===4&&performance.now()<T.postUntil;
+ if(stage===4&&!checking)return null;
+ const predicting=cognition.settings.predict&&S.mode!=='replay';
+ if(T.pending)return null;
+ // In prediction mode the overview stays hidden until a piece is selected and revealed.
+ if(predicting&&S.selected===null&&!checking)return null;
+
+ const data=getHorizons(display);
+ let focus=null;
+ if(S.preview)focus=S.preview.to;
+ else if(T.inspect!==null)focus=T.inspect;
+ else if(S.selected!==null)focus=S.selected;
+ else if(T.hover!==null)focus=T.hover;
+
+ let opacity=stage===3?cognition.shadowOpacity():1;
+ return {data,focus,opacity,flashAt:T.flashAt,pulseAt:stage===3?T.pulseAt:0,
+   contrast:cognition.settings.contrast,peripheral:T.peripheral,peripheralAt:T.peripheralAt};
+}
+
+function setStage(stage){
+ stage=Number(stage);
+ cognition.set('stage',stage);
+ clearPrediction();
+ T.pulseAt=0;T.postUntil=0;
+ setLens('bands');
+ if(S.selected!==null&&cognition.settings.predict)beginPrediction(S.selected);
+ armHesitation();
+ renderBoard();renderUI();
+}
+
+function renderTraining(){
+ if(!$('trainingSection'))return;
+ const active=S.lens==='bands'&&S.mode!=='lab';
+ const stage=cognition.settings.stage;
+ document.querySelectorAll('[data-stage]').forEach(b=>b.setAttribute('aria-pressed',String(active&&Number(b.dataset.stage)===stage)));
+ $('trainingSection').hidden=S.mode==='lab';
+ $('bandGuide').hidden=!active;
+ $('predictToggle').checked=cognition.settings.predict;
+ $('postCheckToggle').checked=cognition.settings.postCheck;
+ $('contrastToggle').checked=cognition.settings.contrast;
+ $('adaptiveToggle').checked=cognition.settings.adaptive;
+ $('revealBands').hidden=!(active&&T.pending);
+ $('checkMoveBtn').hidden=!(active&&stage===4&&S.records.length);
+ const status=$('trainingStatus');
+ status.hidden=!(active&&(stage===3||T.pending));
+ if(active&&T.pending)status.textContent='Predict the captures… bands appear in a moment. Tap again to reveal.';
+ else if(active&&stage===3){
+   const pulsing=T.pulseAt&&performance.now()-T.pulseAt<3200;
+   status.textContent='Assistance '+Math.round(cognition.shadowOpacity()*100)+'%'+(pulsing?' · Guidance returning':' · Fades with accurate moves');
+ }
+ const detail=$('bandDetail');
+ let html='';
+ if(active&&stage!==4&&!T.pending){
+   let display=S.game,focus=T.inspect!==null?T.inspect:S.selected!==null?S.selected:T.hover;
+   if(S.preview){display=S.game.clone();display.make(S.preview);focus=S.preview.to;}
+   if(focus!==null&&display.board[focus]){
+     const h=getHorizons(display).pieces[focus];
+     html='<b>'+(S.preview?'Preview · ':'')+colorName(Math.sign(h.piece))+' '+NAMES[Math.abs(h.piece)]+' '+sqName(focus)+'</b>'+
+       '<div class="detail-counts">'+h.counts.map((n,i)=>'<span class="h'+(i+1)+'"><b>'+n+'</b> in '+(i+1)+(i?' moves':' move')+'</span>').join('')+'</div>';
+   }
+ }
+ detail.innerHTML=html;detail.hidden=!html;
+}
+
+function decorateTrainingBoard(){
+ const active=bandActive();
+ const visible=active&&(S.mode==='lab'||cognition.settings.stage!==4||performance.now()<T.postUntil);
+ $('board').classList.toggle('has-bands',!!visible);
+ $('board').classList.toggle('lab-board',S.mode==='lab');
+ if(S.mode==='lab'&&T.lab){
+   const l=T.lab;
+   for(let v=0;v<64;v++){
+     const s=actual(v),p=S.game.board[s];
+     let cls='marker';
+     if(s===l.drill.start)cls+=' chosen lab-origin';
+     if(!l.result&&l.selected.has(s))cls+=' lab-picked';
+     if(l.result){
+       if(l.result.hits.includes(s))cls+=' lab-hit';
+       if(l.result.missed.includes(s))cls+=' lab-missed';
+       if(l.result.wrong.includes(s))cls+=' lab-wrong';
+     }
+     markers[v].className=cls;
+     const h=hits[v];
+     let label=sqName(s)+(p?', '+colorName(Math.sign(p))+' '+NAMES[Math.abs(p)]:', empty');
+     if(s===l.drill.start)label+=', training piece';
+     if(l.selected.has(s))label+=', marked';
+     if(l.result){
+       const target=l.result.horizon.targets.find(x=>x.square===s);
+       if(target)label+=', capture in '+target.depth+(target.depth===1?' move':' moves');
+       if(l.result.missed.includes(s))label+=', missed';
+       if(l.result.wrong.includes(s))label+=', incorrect selection';
+     }
+     h.setAttribute('aria-label',label);
+     h.setAttribute('aria-selected',String(l.selected.has(s)||s===l.drill.start));
+   }
+ }else if(active&&S.lens==='bands'&&cognition.settings.stage!==4&&!T.pending&&
+          !(cognition.settings.predict&&S.selected===null&&S.mode!=='replay')){
+   const data=getHorizons();
+   for(let v=0;v<64;v++){
+     const s=actual(v),h=data.pieces[s];
+     if(!h)continue;
+     const extra=h.targets.length?', possible captures: '+h.counts.map((n,i)=>n+' in '+(i+1)+(i?' moves':' move')).join(', '):'';
+     if(extra)hits[v].setAttribute('aria-label',hits[v].getAttribute('aria-label')+extra);
+   }
+ }
+}
+
+/* Brain Lab */
+function stopLabTimer(){clearInterval(T.labTimer);T.labTimer=null;}
+function newDrill(){
+ stopLabTimer();cancelAI();cancelDrag();clearSelection();clearPrediction();
+ const drill=cognition.generateDrill(T.labChoice==='mixed'?'mixed':Number(T.labChoice));
+ T.lab={drill,selected:new Set(),result:null,started:performance.now(),pace:T.labPace};
+ S.game=new Chess(drill.fen);S.records=[];S.keys=[S.game.key()];
+ S.flipped=drill.flipped;S.previewMode=false;S.legal=[];
+ S.status={over:false,type:'playing',winner:0,check:false};
+ $('effects').innerHTML='';
+ T.hover=null;T.inspect=null;T.flashAt=0;
+ if(T.labPace){
+   T.labTimer=setInterval(()=>{
+     if(S.mode!=='lab'||!T.lab||T.lab.result){stopLabTimer();return;}
+     updateLabTimer();
+     if(performance.now()-T.lab.started>=T.lab.pace*1000)submitLab(true);
+   },100);
+ }
+ renderAll();
+}
+function toggleLabTarget(s){
+ const l=T.lab;
+ if(!l||l.result||s===null)return;
+ if(S.game.board[s]*l.drill.color>=0)return;
+ if(l.selected.has(s))l.selected.delete(s);else l.selected.add(s);
+ sound('select');
+ renderBoard();renderLab();
+}
+function submitLab(timedOut=false){
+ const l=T.lab;
+ if(S.mode!=='lab'||!l||l.result)return;
+ stopLabTimer();
+ l.result=cognition.submitDrill(l.drill,[...l.selected],performance.now()-l.started,timedOut);
+ T.flashAt=performance.now();
+ horizonSound(l.result.horizon.targets.map(t=>t.depth));
+ renderAll();
+}
+function updateLabTimer(){
+ const l=T.lab;if(!l)return;
+ const timer=$('labTimer'),track=$('labTimerTrack');
+ if(!l.pace){timer.textContent='Untimed';track.hidden=true;timer.classList.remove('urgent');return;}
+ const remaining=l.result?0:Math.max(0,l.pace*1000-(performance.now()-l.started));
+ timer.textContent=l.result?'Complete':Math.ceil(remaining/1000)+' sec';
+ timer.classList.toggle('urgent',!l.result&&remaining<=2000);
+ track.hidden=!!l.result;
+ $('labTimerFill').style.width=(remaining/(l.pace*1000)*100)+'%';
+}
+function renderLab(){
+ $('labPanel').hidden=S.mode!=='lab';
+ if(S.mode!=='lab'||!T.lab)return;
+ const l=T.lab,d=l.drill,name=NAMES[d.type];
+ $('labPieces').innerHTML=[...PIECE_TYPES.map(String),'mixed'].map(k=>{
+   const t=Number(k);
+   return '<button data-drill="'+k+'" aria-pressed="'+(T.labChoice===k)+'" aria-label="'+(k==='mixed'?'Mixed pieces':NAMES[t])+'">'+
+    (k==='mixed'?'<span class="mixed-symbol">◇</span>':pieceSVG(t))+'<span>'+(k==='mixed'?'Mixed':NAMES[t])+'</span></button>';
+ }).join('');
+ document.querySelectorAll('[data-pace]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.pace)===T.labPace)));
+ $('labPrompt').innerHTML='Tap every enemy piece this <b>'+name+'</b> on <b>'+sqName(d.start)+'</b> can capture within 1–3 moves.';
+ $('labSubmit').hidden=!!l.result;
+ $('labNext').hidden=!l.result;
+ $('labSubmit').textContent='Reveal answer'+(l.selected.size?' · '+l.selected.size+' selected':'');
+ const fb=$('labFeedback');fb.hidden=!l.result;
+ if(l.result){
+   const r=l.result;
+   const title=r.perfect?'Perfect reading':r.timedOut?'Time is up':Math.round(r.accuracy*100)+'% accurate';
+   const routes=r.horizon.targets.map(t=>'<li><i class="h'+t.depth+'"></i><span>'+t.path.map(sqName).join(' → ')+'</span><b>'+t.depth+(t.depth===1?' move':' moves')+'</b></li>').join('');
+   fb.innerHTML='<strong>'+title+'</strong><div class="feedback-counts"><span>✓ '+r.hits.length+' found</span><span>! '+r.missed.length+' missed</span><span>× '+r.wrong.length+' incorrect</span></div><ul>'+routes+'</ul>';
+ }
+ $('cortexSummary').textContent=cognition.data.drills+' '+(cognition.data.drills===1?'drill':'drills')+(cognition.data.streak?' · '+cognition.data.streak+' streak':'');
+ $('cortexProfile').innerHTML=PIECE_TYPES.map(t=>{
+   const m=cognition.mastery(t);
+   return '<div class="cortex-row" data-mastery="'+LETTERS[t]+'"><span>'+NAMES[t]+'</span><div class="cortex-bar" role="meter" aria-label="'+NAMES[t]+' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+(m??0)+'"><i style="width:'+(m??0)+'%"></i></div><b>'+(m===null?'—':m+'%')+'</b></div>';
+ }).join('');
+ const weak=cognition.weakest();
+ $('cortexFocus').textContent=!cognition.settings.adaptive?'Adaptive tracking is paused.':
+   weak.length?'Reviewing: '+weak.slice(0,2).map(geometryLabel).join(' · '):
+   cognition.data.drills?'New boards will adapt to your results.':'Your results shape the next boards. Every board is new.';
+ updateLabTimer();
+}
+
+function renderTrainingUI(){
+ renderTraining();renderLab();
+ if(S.mode!=='lab'||!T.lab)return;
+ const d=T.lab.drill;
+ for(const [prefix,c] of [['top',S.flipped?1:-1],['bottom',S.flipped?-1:1]]){
+   $(prefix+'Name').textContent=c===d.color?'Training piece':'Enemy pieces';
+   $(prefix+'Sub').textContent=colorName(c)+(c===d.color?' · '+NAMES[d.type]:' · Brain Lab');
+   $(prefix+'Player').classList.toggle('active',c===d.color&&!T.lab.result);
+   $(prefix+'Captured').innerHTML='';
+   $(prefix+'Captured').setAttribute('aria-label','No captured pieces');
+ }
+ $('statusText').textContent=T.lab.result?'Brain Lab · Answer revealed':'Brain Lab · Select all reachable enemy pieces';
+ $('resultBanner').hidden=true;
+ $('undoBtn').disabled=true;$('previewBtn').disabled=true;
+ $('deckEyebrow').textContent='BRAIN LAB';
+ $('deckTitle').innerHTML='See further.<br><em>Play from instinct.</em>';
+}
+
+function initTrainingControls(){
+ document.querySelectorAll('[data-stage]').forEach(b=>b.addEventListener('click',()=>setStage(b.dataset.stage)));
+ $('trainingSettingsBtn').addEventListener('click',()=>{
+   const el=$('trainingSettings');el.hidden=!el.hidden;
+   $('trainingSettingsBtn').setAttribute('aria-expanded',String(!el.hidden));
+ });
+ for(const [id,key] of [['predictToggle','predict'],['postCheckToggle','postCheck'],['contrastToggle','contrast'],['adaptiveToggle','adaptive']]){
+   $(id).addEventListener('change',e=>{
+     cognition.set(key,e.target.checked);
+     clearPrediction();
+     if(key==='predict'&&e.target.checked&&S.selected!==null)beginPrediction(S.selected);
+     renderBoard();renderUI();
+   });
+ }
+ $('revealBands').addEventListener('click',()=>revealPrediction());
+ $('checkMoveBtn').addEventListener('click',showPostCheck);
+ $('resetFadeBtn').addEventListener('click',()=>{
+   cognition.data.shadow={level:0,streak:0};cognition.save();
+   T.pulseAt=0;armHesitation();renderLight();renderTraining();
+ });
+ $('exportProfileBtn').addEventListener('click',()=>{
+   const blob=new Blob([JSON.stringify(cognition.data,null,2)],{type:'application/json'});
+   const url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download='glass-chess-training.json';a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
+ $('resetProfileBtn').addEventListener('click',()=>{
+   if(!window.confirm('Reset your Brain Lab mastery and training history?'))return;
+   cognition.reset();renderAll();
+ });
+ $('labPieces').addEventListener('click',e=>{
+   const b=e.target.closest('[data-drill]');if(!b)return;
+   T.labChoice=b.dataset.drill;newDrill();
+ });
+ document.querySelectorAll('[data-pace]').forEach(b=>b.addEventListener('click',()=>{
+   T.labPace=Number(b.dataset.pace);newDrill();
+ }));
+ $('labSubmit').addEventListener('click',()=>submitLab(false));
+ $('labNext').addEventListener('click',newDrill);
+
+ const grid=$('hitgrid');
+ for(const type of ['pointerdown','pointerup','pointermove','pointercancel','click']){
+   grid.addEventListener(type,e=>{
+     if(S.mode!=='lab')return;
+     e.stopImmediatePropagation();
+     if(type==='pointerup'&&e.button===0){
+       const h=e.target.closest('.square');
+       if(h)toggleLabTarget(actual(Number(h.dataset.view)));
+     }else if(type==='click'&&e.detail===0){
+       const h=e.target.closest('.square');
+       if(h)toggleLabTarget(actual(Number(h.dataset.view)));
+     }
+   },{capture:true});
+ }
+ // A second tap on the selected piece reveals a pending prediction.
+ grid.addEventListener('pointerdown',e=>{
+   if(S.mode==='lab'||!T.pending)return;
+   const h=e.target.closest('.square');
+   if(h&&actual(Number(h.dataset.view))===S.selected){
+     e.stopImmediatePropagation();
+     T.suppressRevealClick=true;
+     revealPrediction();
+   }
+ },{capture:true});
+ grid.addEventListener('pointerup',e=>{
+   if(T.suppressRevealClick){T.suppressRevealClick=false;e.stopImmediatePropagation();}
+ },{capture:true});
+
+ grid.addEventListener('pointermove',e=>{
+   if(e.pointerType!=='mouse'||S.mode==='lab'||S.lens!=='bands'||drag?.active)return;
+   const h=e.target.closest('.square');
+   const s=h?actual(Number(h.dataset.view)):null;
+   const next=s!==null&&S.game.board[s]?s:null;
+   if(next===T.hover)return;
+   T.hover=next;
+   if(S.selected===null&&T.inspect===null){
+     renderLight();renderTraining();
+     if(next!==null&&!cognition.settings.predict&&cognition.settings.stage!==4)soundForPiece(next);
+   }
+ });
+ grid.addEventListener('pointerleave',()=>{
+   if(T.hover!==null){T.hover=null;if(S.mode!=='lab'){renderLight();renderTraining();}}
+ });
+}
+initTrainingControls();
+
+
 /* Move the primary visual controls beneath the board on small screens. */
 const mobile=matchMedia('(max-width: 900px)');
 function arrange(){
  if(mobile.matches){
    const area=document.querySelector('.play-area');
    area.append($('territorySection'),$('lensSection'));
+   const deck=document.querySelector('.deck');
+   deck.insertBefore($('trainingSection'),$('resultBanner'));
  }else{
    const deck=document.querySelector('.deck');
    deck.insertBefore($('territorySection'),$('resultBanner'));
    deck.insertBefore($('lensSection'),$('resultBanner'));
+   $('lensSection').append($('trainingSection'));
  }
 }
 mobile.addEventListener('change',arrange);
@@ -782,12 +1279,30 @@ window.glassChess={
    preview:S.preview?{from:sqName(S.preview.from),to:sqName(S.preview.to)}:null,
    status:{...S.status},history:S.records.map(r=>r.san),
    legal:S.legal.map(m=>({from:sqName(m.from),to:sqName(m.to),promotion:m.promotion})),
+   training:{
+     stage:cognition.settings.stage,pending:T.pending,shadowOpacity:cognition.shadowOpacity(),
+     renderedOpacity:renderer.bandOpacity??0,
+     beams:renderer.state?.beamLens||S.lens,
+     bands:renderer.state?.bands?{
+       focus:renderer.state.bands.focus===null?null:sqName(renderer.state.bands.focus),
+       pieces:renderer.state.bands.data.pieces.map((h,i)=>h?{square:sqName(i),counts:h.counts,targets:h.targets.map(t=>({square:sqName(t.square),depth:t.depth,defended:t.defended}))}:null).filter(Boolean),
+       rendered:(renderer.bandDebug||[]).map(d=>({...d,square:sqName(d.square)}))
+     }:null,
+     profile:JSON.parse(JSON.stringify(cognition.data))
+   },
+   lab:S.mode==='lab'&&T.lab?{
+     piece:NAMES[T.lab.drill.type],start:sqName(T.lab.drill.start),fen:T.lab.drill.fen,
+     selected:[...T.lab.selected].map(sqName),revealed:!!T.lab.result,
+     targets:computeBoardHorizons(S.game).pieces[T.lab.drill.start].targets.map(t=>({square:sqName(t.square),depth:t.depth})),
+     result:T.lab.result?{hits:T.lab.result.hits.map(sqName),missed:T.lab.result.missed.map(sqName),wrong:T.lab.result.wrong.map(sqName),accuracy:T.lab.result.accuracy}:null
+   }:null,
    analysis:(()=>{const a=analyze(S.game);return {white:a.w,black:a.b,contested:a.contested,pins:[...a.pins].map(sqName),skewers:[...a.skewers].map(sqName),danger:[...a.danger].map(sqName)};})()
  };},
  loadPosition(fen){
+   stopLabTimer();resetTrainingTurn();
    cancelAI();stopReplay();cancelDrag();closePromotion();clearSelection();
    S.mode='local';S.game=new Chess(fen);S.records=[];S.keys=[S.game.key()];S.flipped=false;
-   refreshLogic();renderAll();
+   refreshLogic();armHesitation();renderAll();
  }
 };
 

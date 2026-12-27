@@ -1,4 +1,5 @@
 import {P,N,B,R,Q,K} from './engine.js';
+import {visibleBands} from './horizons.js';
 
 const COLORS={
  1:{rgb:'56,189,248',core:'196,243,255'},
@@ -8,6 +9,8 @@ export class Renderer{
  constructor(canvas){
    this.canvas=canvas;this.ctx=canvas.getContext('2d');
    this.size=0;this.state=null;this.last=0;
+   this.bandCanvas=document.getElementById('bands');
+   this.bandCtx=this.bandCanvas?this.bandCanvas.getContext('2d'):null;
    this.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
    new ResizeObserver(()=>this.resize()).observe(canvas);
    const loop=t=>{
@@ -92,7 +95,7 @@ export class Renderer{
    ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
    ctx.clearRect(0,0,this.size,this.size);
    const pulse=this.reduced?.5:(Math.sin(time/430)+1)/2;
-   const lens=st.lens;
+   const lens=st.beamLens||st.lens;
    ctx.save();
    ctx.globalCompositeOperation='lighter';
 
@@ -223,5 +226,155 @@ export class Renderer{
      ctx.restore();
    }
    ctx.restore();
+   this.drawBands(time);
  }
 }
+
+// Piece overlays are drawn above the crystal pieces and inherit the board's 3D transform.
+const BAND_RGB=[null,'245,158,11','168,85,247','16,185,129'];
+
+Renderer.prototype.drawBands=function(time){
+ const canvas=this.bandCanvas;
+ if(!canvas)return;
+ const st=this.state,ctx=this.bandCtx;
+ if(canvas.width!==this.canvas.width||canvas.height!==this.canvas.height){
+   canvas.width=this.canvas.width;canvas.height=this.canvas.height;
+ }
+ ctx.setTransform(this.dpr||1,0,0,this.dpr||1,0,0);
+ ctx.clearRect(0,0,this.size,this.size);
+ const bands=st?.bands;
+ this.bandDebug=[];
+ if(!bands||!bands.data)return;
+ const u=this.size/8,{data}=bands;
+ const focus=bands.focus;
+ const isolated=focus!==null&&focus!==undefined&&!!data.pieces[focus];
+ const focused=isolated?data.pieces[focus]:null;
+ const focusTargets=new Map(focused?focused.targets.map(t=>[t.square,t]):[]);
+ const contrast=!!bands.contrast;
+ const flash=bands.flashAt&&!this.reduced?Math.max(0,1-(time-bands.flashAt)/650):0;
+ let opacity=bands.opacity??1;
+ if(bands.pulseAt){
+   const elapsed=time-bands.pulseAt;
+   if(elapsed>=0&&elapsed<3200){
+     const wave=this.reduced?1:elapsed<400?elapsed/400:elapsed>2400?(3200-elapsed)/800:1;
+     const peak=this.reduced?1:.88+.12*Math.sin(elapsed/180);
+     opacity=Math.max(opacity,peak*Math.max(0,wave));
+   }
+ }
+ this.bandOpacity=opacity;
+
+ const arc=(x,y,r,a,b,depth,width,alpha)=>{
+   ctx.globalAlpha=alpha;
+   ctx.lineCap='butt';
+   ctx.beginPath();ctx.arc(x,y,r,a,b);
+   ctx.strokeStyle='rgba(3,7,15,.88)';ctx.lineWidth=width+(contrast?3:2);ctx.stroke();
+   ctx.beginPath();ctx.arc(x,y,r,a,b);
+   ctx.strokeStyle='rgb('+BAND_RGB[depth]+')';ctx.lineWidth=width;
+   if(!contrast){ctx.shadowColor='rgba('+BAND_RGB[depth]+',.8)';ctx.shadowBlur=u*(.035+.08*flash);}
+   ctx.stroke();ctx.shadowBlur=0;
+ };
+ const circle=(x,y,r,depth,width,alpha)=>arc(x,y,r,0,Math.PI*2,depth,width,alpha);
+ const queued=[];
+ const badge=(...args)=>queued.push(args);
+ const paintBadge=(x,y,text,bg,fg,alpha)=>{
+   const size=Math.max(9,u*.145);
+   ctx.globalAlpha=alpha;
+   ctx.font='800 '+size+'px Manrope, sans-serif';
+   const w=Math.max(size*1.35,ctx.measureText(text).width+size*.55),h=size*1.35;
+   const bx=Math.max(w/2+1,Math.min(this.size-w/2-1,x));
+   const by=Math.max(h/2+1,Math.min(this.size-h/2-1,y));
+   ctx.fillStyle=bg;ctx.strokeStyle='rgba(3,7,15,.95)';ctx.lineWidth=1;
+   ctx.beginPath();
+   if(ctx.roundRect)ctx.roundRect(bx-w/2,by-h/2,w,h,h/2);else ctx.rect(bx-w/2,by-h/2,w,h);
+   ctx.fill();ctx.stroke();
+   ctx.fillStyle=fg;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,bx,by+.5);
+ };
+
+ ctx.save();
+ for(let s=0;s<64;s++){
+   const p=st.board[s];if(!p)continue;
+   const [x,y]=this.xy(s);
+   const h=data.pieces[s];
+   const isFocus=isolated&&s===focus;
+   const target=isolated?focusTargets.get(s):null;
+   const debug={square:s,inner:0,outer:0,innerAlpha:0,outerAlpha:0,overflow:0};
+
+   // Inner ring: one arc for each distinct enemy target.
+   if(h&&h.targets.length&&(!bands.only||bands.only===s)){
+     const {arcs,overflow}=visibleBands(h);
+     let alpha=opacity;
+     if(isolated&&!isFocus)alpha*=.15;
+     if(alpha>0){
+       const m=arcs.length,step=Math.PI*2/m;
+       const gap=m===1?0:Math.max(.16,10*Math.PI/180);
+       const width=Math.max(contrast?2.5:1.8,u*(contrast?.052:.041))*(isFocus?1.15:1);
+       for(let i=0;i<m;i++){
+         const a=-Math.PI/2+i*step+gap/2;
+         const b=-Math.PI/2+(i+1)*step-gap/2;
+         arc(x,y,u*.33,a,b,arcs[i].depth,width,alpha);
+       }
+       if(overflow)badge(x+u*.34,y-u*.35,'+'+overflow,contrast?'#fff':'#101827',contrast?'#05070d':'#f4f7fb',alpha);
+     }
+     debug.inner=arcs.length;debug.innerAlpha=alpha;debug.overflow=overflow;
+   }
+
+   // Outer ring: the earliest incoming threat, or the selected attacker's exact horizon.
+   let threat=null;
+   if(isolated&&target)threat=target;
+   else if(data.threats[s]?.length){
+     threat=data.threats[s][0];
+     if(bands.only!==undefined&&bands.only!==null)threat=data.threats[s].find(t=>t.from===bands.only)||null;
+   }
+   if(threat){
+     let alpha=opacity;
+     if(isolated&&!target)alpha*=.15;
+     const d=threat.depth;
+     if(alpha>0){
+       const w=Math.max(contrast?2:1.35,u*(contrast?.035:.024));
+       if(d===1)circle(x,y,u*.445,1,w*1.25,alpha);
+       else if(d===2){
+         circle(x,y,u*.42,2,w*.85,alpha);
+         circle(x,y,u*.475,2,w*.85,alpha);
+       }else{
+         circle(x,y,u*.45,3,w,alpha);
+         ctx.globalAlpha=alpha;ctx.strokeStyle='rgb('+BAND_RGB[3]+')';ctx.lineWidth=w*1.35;ctx.lineCap='round';
+         for(let i=0;i<3;i++){
+           const a=-Math.PI/2+i*Math.PI*2/3;
+           ctx.beginPath();
+           ctx.moveTo(x+Math.cos(a)*u*.415,y+Math.sin(a)*u*.415);
+           ctx.lineTo(x+Math.cos(a)*u*.49,y+Math.sin(a)*u*.49);
+           ctx.stroke();
+         }
+       }
+       if(threat.defended){
+         const a=Math.PI*.75,cx=x+Math.cos(a)*u*.45,cy=y+Math.sin(a)*u*.45,k=Math.max(2.5,u*.045);
+         ctx.globalAlpha=alpha*(contrast?1:.9);
+         ctx.strokeStyle='#fff4dc';ctx.lineWidth=Math.max(1,u*.018);ctx.lineCap='round';
+         ctx.beginPath();ctx.moveTo(cx-k,cy);ctx.lineTo(cx+k,cy);ctx.moveTo(cx,cy-k);ctx.lineTo(cx,cy+k);ctx.stroke();
+       }
+       if(isolated&&target&&!bands.feedback){
+         badge(x-u*.34,y-u*.35,String(d),'rgb('+BAND_RGB[d]+')',d===2?'#fff':'#07100d',alpha);
+       }
+     }
+     debug.outer=d;debug.outerAlpha=alpha;
+   }
+
+   if(bands.feedback){
+     const f=bands.feedback;
+     if(f.hits.includes(s))badge(x+u*.32,y+u*.34,'✓','#e8fff5','#064e3b',1);
+     else if(f.missed.includes(s))badge(x+u*.32,y+u*.34,'!','#fff4dc','#78350f',1);
+     else if(f.wrong.includes(s))badge(x+u*.32,y+u*.34,'×','#fb7185','#300711',1);
+   }
+   if(bands.peripheral===s&&bands.peripheralAt){
+     const e=time-bands.peripheralAt;
+     if(e>=0&&e<600){
+       ctx.globalAlpha=this.reduced?.7:Math.sin(Math.PI*e/600)*.8;
+       ctx.strokeStyle='#fff4dc';ctx.lineWidth=Math.max(1.5,u*.025);
+       ctx.beginPath();ctx.arc(x,y,u*(.46+(this.reduced?0:.03*e/600)),0,Math.PI*2);ctx.stroke();
+     }
+   }
+   this.bandDebug.push(debug);
+ }
+ for(const args of queued)paintBadge(...args);
+ ctx.restore();
+};

@@ -12,4 +12,6 @@ Play at https://charlesanthonyleone.github.io/glass-chess/.
 
 No build step or external dependencies are required. Serve this directory with any static web server.
 
-Run the rules tests with `npm test`.
+- Capture-horizon bands for one, two, and three moves, four training stages, and Brain Lab drills.
+
+Run the rules and training tests with `npm test`.

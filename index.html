@@ -14,6 +14,7 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="preload" href="./assets/instrument.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./training.css">
 <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -49,6 +50,7 @@
        <canvas id="lasers" aria-hidden="true"></canvas>
        <div class="markers" id="markers" aria-hidden="true"></div>
        <div class="pieces" id="pieces" aria-hidden="true"></div>
+       <canvas id="bands" aria-hidden="true"></canvas>
        <div class="hitgrid" id="hitgrid" role="grid" aria-label="Chessboard"></div>
        <div class="effects" id="effects" aria-hidden="true"></div>
      </div>
@@ -84,6 +86,7 @@
     <button role="tab" data-mode="ai" aria-selected="true">Play vs AI</button>
     <button role="tab" data-mode="local" aria-selected="false">Pass &amp; Play</button>
     <button role="tab" data-mode="replay" aria-selected="false">Famous Games</button>
+    <button role="tab" data-mode="lab" aria-selected="false">Brain Lab</button>
    </div>
 
    <section class="mode-panel" id="aiPanel">
@@ -125,6 +128,31 @@
     <div class="scrub-row"><input type="range" id="scrubber" min="0" max="33" value="0" step="1" aria-label="Replay position"><output id="scrubOutput">0 / 33</output></div>
    </section>
 
+   <section class="mode-panel lab-panel" id="labPanel" hidden aria-label="Brain Lab">
+    <div class="lab-top"><h2>Piece isolation</h2><span id="labTimer" class="lab-timer">Untimed</span></div>
+    <div class="lab-pieces" id="labPieces" role="group" aria-label="Training piece"></div>
+    <div class="lab-pace-row">
+      <span class="label">Pace</span>
+      <div class="segmented small" role="group" aria-label="Drill pace">
+       <button data-pace="5" aria-pressed="false">5 sec</button>
+       <button data-pace="8" aria-pressed="false">8 sec</button>
+       <button data-pace="0" aria-pressed="true">Untimed</button>
+      </div>
+    </div>
+    <div class="lab-timer-track" id="labTimerTrack" hidden><span id="labTimerFill"></span></div>
+    <p class="lab-prompt" id="labPrompt" aria-live="polite"></p>
+    <div id="labFeedback" class="lab-feedback" aria-live="polite" hidden></div>
+    <div class="lab-actions">
+      <button class="btn primary" id="labSubmit">Reveal answer</button>
+      <button class="btn" id="labNext" hidden>Next board</button>
+    </div>
+    <div class="cortex">
+      <div class="section-title"><h2>Cortex Mastery</h2><span id="cortexSummary">0 drills</span></div>
+      <div id="cortexProfile" class="cortex-profile"></div>
+      <p id="cortexFocus" class="cortex-focus"></p>
+    </div>
+   </section>
+
    <section class="deck-section territory-section" id="territorySection">
     <div class="section-title"><h2>Territory control</h2><span id="neutralCount">64 neutral</span></div>
     <div class="territory-bar" id="territoryBar" role="img" aria-label="Territory control">
@@ -138,14 +166,51 @@
    </section>
 
    <section class="deck-section lens-section" id="lensSection">
-    <div class="section-title"><h2>Vision lens</h2><span class="desktop-only">Keys 1–4</span></div>
+    <div class="section-title"><h2>Vision lens</h2><span class="desktop-only">Keys 1–5</span></div>
     <div class="lenses" role="group" aria-label="Vision lens">
       <button data-lens="battlefield" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 20 6-6m4-4 6-6M14 4h6v6M4 4l6 6m4 4 6 6M4 10V4h6"/></svg><span>Battlefield</span></button>
       <button data-lens="tension" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z"/></svg><span>Tension</span></button>
       <button data-lens="xray" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg><span>X-Ray</span></button>
       <button data-lens="crystal" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 12 0 4 6-10 12L2 9l4-6Z"/><path d="M2 9h20M6 3l3 6 3 12 3-12 3-6M9 9l3-6 3 6"/></svg><span>Crystal</span></button>
+      <button data-lens="bands" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 0 1 8 5" stroke="#F59E0B"/><path d="M20 12a8 8 0 0 1-8 9" stroke="#A855F7"/><path d="M8 20a9 9 0 0 1-1-16" stroke="#10B981"/></svg><span>Bands</span></button>
     </div>
     <p class="lens-description" id="lensDescription">Every piece casts light across the squares it controls.</p>
+    <div id="trainingSection" class="training-section">
+     <div class="training-head"><h2>Brain training</h2><button class="text-btn" id="trainingSettingsBtn" aria-expanded="false" aria-controls="trainingSettings">Settings</button></div>
+     <div class="mastery-stages" role="group" aria-label="Mastery progression">
+       <button data-stage="1" aria-pressed="false"><b>1</b><span>Full Prism</span></button>
+       <button data-stage="2" aria-pressed="false"><b>2</b><span>Piece Bands</span></button>
+       <button data-stage="3" aria-pressed="false"><b>3</b><span>Shadow Pulse</span></button>
+       <button data-stage="4" aria-pressed="false"><b>4</b><span>Pure Crystal</span></button>
+     </div>
+     <div id="bandGuide" hidden>
+       <div class="band-legend">
+        <span><i class="legend-ring h1"></i>1 move</span>
+        <span><i class="legend-ring h2"></i>2 moves</span>
+        <span><i class="legend-ring h3"></i>3 moves</span>
+        <span><i class="legend-defense">+</i>Defended</span>
+       </div>
+       <p class="band-explain">Inner arcs count captures. Outer rings show threats. Later moves are possible captures, not forced ones.</p>
+       <div id="bandDetail" class="band-detail" aria-live="polite"></div>
+       <div class="training-status" id="trainingStatus" hidden></div>
+       <div class="training-actions">
+         <button class="btn" id="revealBands" hidden>Reveal bands</button>
+         <button class="btn" id="checkMoveBtn" hidden>Check last move</button>
+       </div>
+     </div>
+     <div id="trainingSettings" class="training-settings" hidden>
+       <label class="switch-label"><span>Predict before reveal</span><input type="checkbox" id="predictToggle"><span class="switch"></span></label>
+       <label class="switch-label"><span>Post-move check in Pure Crystal</span><input type="checkbox" id="postCheckToggle"><span class="switch"></span></label>
+       <label class="switch-label"><span>High-contrast bands</span><input type="checkbox" id="contrastToggle"><span class="switch"></span></label>
+       <label class="switch-label"><span>Adaptive training and tracking</span><input type="checkbox" id="adaptiveToggle"><span class="switch"></span></label>
+       <div class="training-actions">
+         <button class="btn" id="resetFadeBtn">Restore full assistance</button>
+         <button class="btn" id="exportProfileBtn">Export profile</button>
+         <button class="btn" id="resetProfileBtn">Reset training data</button>
+       </div>
+     </div>
+    </div>
+
    </section>
 
    <div class="result-banner" id="resultBanner" hidden role="status">
@@ -179,7 +244,7 @@
  <div class="modal-head"><div><div class="eyebrow">A FRESH BOARD</div><h2 id="newTitle">New game</h2></div><button class="icon-btn" data-close="newDialog" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
  <div class="setup-group"><span class="label">Mode</span>
   <div class="segmented" id="setupMode">
-   <button data-setup-mode="ai">Play vs AI</button><button data-setup-mode="local">Pass &amp; Play</button><button data-setup-mode="replay">Famous Games</button>
+   <button data-setup-mode="ai">Play vs AI</button><button data-setup-mode="local">Pass &amp; Play</button><button data-setup-mode="replay">Famous Games</button><button data-setup-mode="lab">Brain Lab</button>
   </div>
  </div>
  <div id="setupAI">
@@ -203,8 +268,8 @@
   <div><i class="warning-key"></i><p><b>Amber corners</b>A piece under threat. Gold light marks checks and pins.</p></div>
  </div>
  <p><b>Ghost preview.</b> Hover over a legal destination to see the resulting battlefield. On a touchscreen, drag a piece or enable Preview. With Preview on, tap a destination once to inspect it and again to commit.</p>
- <p><b>Vision lenses.</b> Battlefield shows all attacks. Tension isolates danger. X-Ray reveals pins and skewers behind the first blocking piece. Crystal clears the light for a classic game.</p>
- <p class="muted">Keyboard: use arrow keys to navigate the board, Enter or Space to select and move, and 1–4 to change lenses. In replay mode, the left and right arrow keys step through the game.</p>
+ <p><b>Vision lenses.</b> Battlefield shows all attacks. Tension isolates danger. X-Ray reveals pins and skewers behind the first blocking piece. Crystal clears the light for a classic game. Bands shows possible captures in one, two, or three moves: gold, violet, and emerald. Inner arcs count the targets of a piece; outer rings mark the pieces under threat. An ivory cross means the target is defended.</p>
+ <p class="muted">Keyboard: use arrow keys to navigate the board, Enter or Space to select and move, and 1–5 to change lenses. In replay mode, the left and right arrow keys step through the game.</p>
  <button class="btn primary full" data-close="helpDialog">Return to the board</button>
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>

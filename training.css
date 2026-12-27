@@ -1,0 +1,97 @@
+/* Glass Chess v2 */
+#bands{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+.board.has-bands .piece .crystal{width:66%;height:66%;transform:translateY(0)}
+.board.has-bands .piece.selected .crystal{transform:translateY(-2%)}
+.board.has-bands .marker.capture-target:after{inset:2%;border-radius:8px;border-color:rgba(255,255,255,.45);border-style:dashed}
+.board.has-bands .marker.chosen{box-shadow:inset 0 0 0 1px rgba(230,248,255,.65),inset 0 0 18px rgba(180,230,255,.25)}
+.lenses{grid-template-columns:repeat(5,minmax(0,1fr))}
+.mode-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.mode-tabs button{padding:4px 2px;line-height:1.2;font-size:10.5px}
+.training-section{margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}
+.training-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.training-head h2,.lab-top h2{font-size:12px;font-weight:700;margin:0}
+.text-btn{border:0;background:none;color:var(--muted);font-size:11px;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
+.text-btn:hover{color:var(--text)}
+.mastery-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.mastery-stages button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:48px;padding:5px 2px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.025);color:#aab8c9;font-size:10px;font-weight:650;line-height:1.15}
+.mastery-stages b{font:400 17px/1 'Instrument Serif',serif;color:#8fa8bf}
+.mastery-stages button:hover{border-color:rgba(160,210,240,.35)}
+.mastery-stages button[aria-pressed=true]{color:#fff;border-color:rgba(168,85,247,.75);background:linear-gradient(145deg,rgba(168,85,247,.25),rgba(16,185,129,.09));box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.mastery-stages button[aria-pressed=true] b{color:#fff}
+.band-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 8px;margin-top:12px;font-size:10px;color:#d5deea}
+.band-legend>span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.legend-ring{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid;flex:none}
+.legend-ring.h1{border-color:#F59E0B}
+.legend-ring.h2{border-color:#A855F7;width:9px;height:9px;outline:1.5px solid #A855F7;outline-offset:1px;border-width:1.5px}
+.legend-ring.h3{border-color:#10B981;border-style:dashed}
+.legend-defense{font-style:normal;color:#fff4dc;font-weight:700;font-size:13px;line-height:10px}
+.band-explain{font-size:10px;line-height:1.5;color:var(--muted);margin:8px 0 0}
+.band-detail{margin-top:10px;padding:9px 10px;border-radius:10px;background:rgba(3,7,15,.4);border:1px solid var(--line);font-size:11px}
+.detail-counts{display:flex;justify-content:space-between;gap:5px;margin-top:6px;font-size:10px}
+.detail-counts b{font-size:13px;margin-right:2px}
+.detail-counts .h1{color:#fbbf24}.detail-counts .h2{color:#c084fc}.detail-counts .h3{color:#34d399}
+.training-status{margin-top:9px;font-size:10.5px;line-height:1.4;color:#d8c5f5}
+.training-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.training-actions .btn{min-height:36px;flex:1;font-size:10.5px;padding:5px 9px;white-space:normal}
+.training-settings{margin-top:10px;padding-top:5px;border-top:1px solid var(--line)}
+.training-settings .switch-label{justify-content:space-between;min-height:38px}
+.training-settings .switch{flex:none}
+
+.lab-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.lab-top h2{font:400 25px/1 'Instrument Serif',serif}
+.lab-timer{font-size:11px;font-weight:700;color:#c4b5fd;background:rgba(168,85,247,.12);border:1px solid rgba(168,85,247,.3);padding:5px 9px;border-radius:20px;font-variant-numeric:tabular-nums}
+.lab-timer.urgent{color:#fda4af;border-color:rgba(251,113,133,.5)}
+.lab-pieces{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.lab-pieces button{min-width:0;min-height:55px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 0;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.025);font-size:9px;color:#b4c1d1}
+.lab-pieces svg,.mixed-symbol{width:27px;height:29px}
+.mixed-symbol{display:grid;place-items:center;font-size:25px;color:#c4b5fd}
+.lab-pieces button[aria-pressed=true]{border-color:rgba(168,85,247,.8);background:linear-gradient(145deg,rgba(168,85,247,.28),rgba(56,189,248,.08));color:#fff}
+.lab-pace-row{display:flex;align-items:center;gap:10px;margin-top:10px}
+.lab-pace-row>.label{margin:0;flex:none}
+.lab-pace-row .segmented{flex:1}
+.lab-pace-row button{min-height:32px}
+.lab-timer-track{height:4px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:9px}
+.lab-timer-track span{display:block;height:100%;background:linear-gradient(90deg,#10B981,#F59E0B);transition:width .1s linear}
+.lab-prompt{font-size:13px;line-height:1.5;margin:13px 0 10px;color:#dce6f2}
+.lab-prompt b{color:#fff}
+.lab-actions .btn{width:100%;min-height:42px}
+.lab-feedback{padding:10px 11px;margin-bottom:10px;border:1px solid rgba(16,185,129,.3);background:rgba(16,185,129,.06);border-radius:11px}
+.lab-feedback>strong{font:400 23px/1.1 'Instrument Serif',serif}
+.feedback-counts{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:10.5px;color:#c5d1df}
+.lab-feedback ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:4px}
+.lab-feedback li{display:flex;align-items:center;gap:7px;font-size:10.5px;color:#dce6f2}
+.lab-feedback li i{width:8px;height:8px;border-radius:50%;flex:none}
+.lab-feedback li span{flex:1}
+.lab-feedback li b{font-weight:600;color:var(--muted)}
+.lab-feedback i.h1{background:#F59E0B}.lab-feedback i.h2{background:#A855F7}.lab-feedback i.h3{background:#10B981}
+.cortex{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.cortex .section-title h2{font-size:13px}
+.cortex-profile{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
+.cortex-row{display:grid;grid-template-columns:40px minmax(0,1fr) 30px;align-items:center;gap:6px;font-size:10px;color:#c5d1df}
+.cortex-row b{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
+.cortex-bar{height:6px;border-radius:5px;background:rgba(255,255,255,.09);overflow:hidden}
+.cortex-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#A855F7,#38bdf8);transition:width .3s}
+.cortex-focus{font-size:10.5px;line-height:1.5;color:var(--muted);margin:10px 0 0}
+.marker.lab-picked{background:rgba(103,212,250,.18);box-shadow:inset 0 0 0 2px #bcecff}
+.marker.lab-picked:before{content:"";position:absolute;right:5px;bottom:5px;width:10px;height:10px;border-radius:50%;background:#e0f7ff;box-shadow:0 0 0 2px #07101b;z-index:1}
+.marker.lab-origin{background:rgba(220,240,255,.12);box-shadow:inset 0 0 0 2px rgba(230,248,255,.9)}
+.marker.lab-missed{background:rgba(255,244,220,.16)}
+.marker.lab-wrong{background:rgba(251,113,133,.23)}
+body[data-mode=lab] .deck-heading,body[data-mode=lab] .history-section,body[data-mode=lab] .territory-section,body[data-mode=lab] .lens-section,body[data-mode=lab] .deck-footer{display:none}
+@media(min-width:901px){
+ body[data-mode=bands] .deck-heading{display:none}
+ body:has(.mastery-stages button[aria-pressed=true]) .deck-heading{display:none}
+}
+@media(max-width:900px){
+ .lenses button{flex-direction:column;gap:3px;font-size:9.5px;min-height:46px}
+ .mode-tabs button{font-size:11px;min-height:44px}
+ .play-area .training-section{margin-top:12px}
+ .training-actions .btn{min-height:44px}
+ .lab-pace-row button{min-height:40px}
+ .lab-pieces button{min-height:57px;font-size:10px}
+ .cortex-row{font-size:11px;grid-template-columns:44px minmax(0,1fr) 32px}
+}
+
+@media(max-width:900px){
+ .deck>.training-section{margin-top:16px;padding-top:14px}
+}
