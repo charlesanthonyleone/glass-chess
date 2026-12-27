@@ -1,0 +1,8 @@
+{
+  "name": "glass-chess",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/engine.test.js"
+  }
+}

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="Glass Chess — a luminous crystal chess game where every attack becomes a beam of light.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Glass Chess">
+<title>Glass Chess</title>
+<link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+<link rel="apple-touch-icon" href="./assets/icon-180.png">
+<link rel="manifest" href="./manifest.json">
+<link rel="preload" href="./assets/instrument.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./styles.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"></div>
+<div class="app">
+ <header class="topbar">
+  <div class="brand">
+   <span class="brand-mark"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 14v20L24 45 6 34V14Z" fill="url(#logo)" stroke="#bcecff" stroke-width="1"/><path d="m24 3 0 42M6 14l36 20M42 14 6 34" fill="none" stroke="#e8faff" stroke-opacity=".55"/><defs><linearGradient id="logo" x2="1" y2="1"><stop stop-color="#a5ecff"/><stop offset=".48" stop-color="#28658f"/><stop offset="1" stop-color="#a51d4c"/></linearGradient></defs></svg></span>
+   <span class="brand-name">Glass Chess</span>
+  </div>
+  <div class="header-center"><span class="tiny-diamond"></span> TACTICAL CHESS IN LIGHT</div>
+  <div class="header-actions">
+   <button class="icon-btn" id="soundBtn" aria-label="Mute sound" title="Mute sound" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></svg></button>
+   <button class="icon-btn" id="helpBtn" aria-label="How to play" title="How to play"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.9M12 17h.01"/></svg></button>
+   <button class="btn new-btn" id="newBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New game</span></button>
+  </div>
+ </header>
+
+ <main class="studio">
+  <section class="play-area" aria-label="Chess board">
+   <div class="player player-top" id="topPlayer">
+    <div class="avatar" id="topAvatar"></div>
+    <div class="player-info"><div class="player-name" id="topName">Club opponent</div><div class="player-sub" id="topSub">Black</div></div>
+    <div class="captured" id="topCaptured" aria-label="Pieces captured by top player"></div>
+   </div>
+
+   <div class="board-stage" id="boardStage">
+    <div class="board-frame" id="boardFrame">
+     <div class="coords coords-top" id="coordsTop" aria-hidden="true"></div>
+     <div class="coords coords-left" id="coordsLeft" aria-hidden="true"></div>
+     <div class="board" id="board">
+       <div class="tiles" id="tiles"></div>
+       <canvas id="lasers" aria-hidden="true"></canvas>
+       <div class="markers" id="markers" aria-hidden="true"></div>
+       <div class="pieces" id="pieces" aria-hidden="true"></div>
+       <div class="hitgrid" id="hitgrid" role="grid" aria-label="Chessboard"></div>
+       <div class="effects" id="effects" aria-hidden="true"></div>
+     </div>
+     <div class="coords coords-bottom" id="coordsBottom" aria-hidden="true"></div>
+     <div class="coords coords-right" id="coordsRight" aria-hidden="true"></div>
+    </div>
+   </div>
+
+   <div class="player player-bottom" id="bottomPlayer">
+    <div class="avatar" id="bottomAvatar"></div>
+    <div class="player-info"><div class="player-name" id="bottomName">You</div><div class="player-sub" id="bottomSub">White</div></div>
+    <div class="captured" id="bottomCaptured" aria-label="Pieces captured by bottom player"></div>
+   </div>
+
+   <div class="board-tools">
+    <div class="turn-status" id="turnStatus" role="status" aria-live="polite"><span class="status-dot"></span><span id="statusText">White to move</span></div>
+    <div class="tool-buttons">
+     <button class="tool" id="previewBtn" aria-pressed="false" title="Preview a move before committing"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Preview</span></button>
+     <button class="tool" id="undoBtn" title="Undo move"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Undo</span></button>
+     <button class="tool" id="flipBtn" title="Flip board"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16m0 0-4-4m4 4 4-4M17 20V4m0 0-4 4m4-4 4 4"/></svg><span>Flip</span></button>
+     <button class="tool" id="tiltBtn" aria-pressed="false" title="Toggle 3D view"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg><span id="tiltLabel">3D</span></button>
+    </div>
+   </div>
+  </section>
+
+  <aside class="deck" aria-label="Game controls">
+   <div class="deck-heading">
+    <div class="eyebrow" id="deckEyebrow">THE OBSIDIAN TABLE</div>
+    <h1 id="deckTitle">Every move<br><em>changes the light.</em></h1>
+   </div>
+
+   <div class="mode-tabs segmented" role="tablist" aria-label="Game mode">
+    <button role="tab" data-mode="ai" aria-selected="true">Play vs AI</button>
+    <button role="tab" data-mode="local" aria-selected="false">Pass &amp; Play</button>
+    <button role="tab" data-mode="replay" aria-selected="false">Famous Games</button>
+   </div>
+
+   <section class="mode-panel" id="aiPanel">
+    <div class="setting-row">
+     <div class="setting">
+      <span class="label">Difficulty</span>
+      <div class="segmented small" id="difficulty">
+       <button data-level="casual" aria-pressed="false">Casual</button>
+       <button data-level="club" aria-pressed="true">Club</button>
+       <button data-level="ruthless" aria-pressed="false">Ruthless</button>
+      </div>
+     </div>
+     <div class="setting side-setting">
+      <span class="label">You play</span>
+      <div class="segmented small" id="side">
+       <button data-side="1" aria-pressed="true">White</button>
+       <button data-side="-1" aria-pressed="false">Black</button>
+      </div>
+     </div>
+    </div>
+   </section>
+
+   <section class="mode-panel" id="localPanel" hidden>
+    <div class="local-row"><p>Two players. One board.<br><span>Pass the device after each move.</span></p>
+     <label class="switch-label"><span>Auto-flip</span><input type="checkbox" id="autoFlip"><span class="switch"></span></label>
+    </div>
+   </section>
+
+   <section class="mode-panel replay-panel" id="replayPanel" hidden>
+    <div class="game-list" id="gameList"></div>
+    <div class="replay-description" id="replayDescription"></div>
+    <div class="replay-controls">
+     <button class="icon-btn" id="replayFirst" aria-label="First position" title="First position"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5v14m13-14-9 7 9 7V5Z"/></svg></button>
+     <button class="icon-btn" id="replayPrev" aria-label="Previous move" title="Previous move"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+     <button class="play-btn" id="replayPlay" aria-label="Play replay" title="Play replay"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/></svg></button>
+     <button class="icon-btn" id="replayNext" aria-label="Next move" title="Next move"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+     <button class="icon-btn" id="replayLast" aria-label="Final position" title="Final position"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 5v14M5 5l9 7-9 7V5Z"/></svg></button>
+    </div>
+    <div class="scrub-row"><input type="range" id="scrubber" min="0" max="33" value="0" step="1" aria-label="Replay position"><output id="scrubOutput">0 / 33</output></div>
+   </section>
+
+   <section class="deck-section territory-section" id="territorySection">
+    <div class="section-title"><h2>Territory control</h2><span id="neutralCount">64 neutral</span></div>
+    <div class="territory-bar" id="territoryBar" role="img" aria-label="Territory control">
+      <span class="tw"></span><span class="tc"></span><span class="tb"></span><span class="tn"></span>
+    </div>
+    <div class="territory-labels">
+      <span><i class="dot cyan"></i>White <b id="twCount">0</b> sq</span>
+      <span><i class="dot violet"></i><b id="tcCount">0</b> contested</span>
+      <span><i class="dot red"></i>Black <b id="tbCount">0</b> sq</span>
+    </div>
+   </section>
+
+   <section class="deck-section lens-section" id="lensSection">
+    <div class="section-title"><h2>Vision lens</h2><span class="desktop-only">Keys 1–4</span></div>
+    <div class="lenses" role="group" aria-label="Vision lens">
+      <button data-lens="battlefield" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 20 6-6m4-4 6-6M14 4h6v6M4 4l6 6m4 4 6 6M4 10V4h6"/></svg><span>Battlefield</span></button>
+      <button data-lens="tension" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z"/></svg><span>Tension</span></button>
+      <button data-lens="xray" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg><span>X-Ray</span></button>
+      <button data-lens="crystal" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 12 0 4 6-10 12L2 9l4-6Z"/><path d="M2 9h20M6 3l3 6 3 12 3-12 3-6M9 9l3-6 3 6"/></svg><span>Crystal</span></button>
+    </div>
+    <p class="lens-description" id="lensDescription">Every piece casts light across the squares it controls.</p>
+   </section>
+
+   <div class="result-banner" id="resultBanner" hidden role="status">
+     <div class="result-symbol"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 12 0 4 6-10 12L2 9l4-6Z"/><path d="M2 9h20M6 3l3 6 3 12 3-12 3-6M9 9l3-6 3 6"/></svg></div>
+     <div><strong id="resultTitle">Checkmate</strong><span id="resultText">White wins</span></div>
+     <button class="btn" id="resultBtn">New game</button>
+   </div>
+
+   <section class="deck-section history-section">
+    <div class="section-title"><h2>Move history</h2><span id="moveCount">0 moves</span></div>
+    <div class="history" id="history" aria-label="Move history"></div>
+   </section>
+
+   <div class="deck-footer">
+    <span><i class="warning-key"></i> Under threat</span>
+    <span><i class="dot gold"></i> Check / pin</span>
+    <span class="footer-hint" id="interactionHint">Hover a legal move to preview</span>
+   </div>
+  </aside>
+ </main>
+</div>
+
+<dialog id="promotionDialog" class="modal promotion-modal" aria-labelledby="promotionTitle">
+ <div class="eyebrow">YOUR PAWN REACHES THE LAST RANK</div>
+ <h2 id="promotionTitle">Choose a promotion</h2>
+ <div class="promotion-options" id="promotionOptions"></div>
+ <button class="btn subtle" id="promotionCancel">Cancel</button>
+</dialog>
+
+<dialog id="newDialog" class="modal" aria-labelledby="newTitle">
+ <div class="modal-head"><div><div class="eyebrow">A FRESH BOARD</div><h2 id="newTitle">New game</h2></div><button class="icon-btn" data-close="newDialog" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+ <div class="setup-group"><span class="label">Mode</span>
+  <div class="segmented" id="setupMode">
+   <button data-setup-mode="ai">Play vs AI</button><button data-setup-mode="local">Pass &amp; Play</button><button data-setup-mode="replay">Famous Games</button>
+  </div>
+ </div>
+ <div id="setupAI">
+  <div class="setup-group"><span class="label">Difficulty</span>
+   <div class="segmented" id="setupLevel"><button data-setup-level="casual">Casual</button><button data-setup-level="club">Club</button><button data-setup-level="ruthless">Ruthless</button></div>
+  </div>
+  <div class="setup-group"><span class="label">Play as</span>
+   <div class="segmented" id="setupSide"><button data-setup-side="1">White</button><button data-setup-side="-1">Black</button></div>
+  </div>
+ </div>
+ <button class="btn primary full" id="startBtn">Start game</button>
+</dialog>
+
+<dialog id="helpDialog" class="modal help-modal" aria-labelledby="helpTitle">
+ <div class="modal-head"><div><div class="eyebrow">READING THE LIGHT</div><h2 id="helpTitle">How to play</h2></div><button class="icon-btn" data-close="helpDialog" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+ <p>Standard chess rules apply. Select a crystal piece, then choose a marked square, or drag the piece to move it.</p>
+ <div class="help-grid">
+  <div><i class="dot cyan"></i><p><b>Ice cyan</b>Squares controlled by White.</p></div>
+  <div><i class="dot red"></i><p><b>Molten crimson</b>Squares controlled by Black.</p></div>
+  <div><i class="dot violet"></i><p><b>Amethyst</b>Contested squares controlled by both sides.</p></div>
+  <div><i class="warning-key"></i><p><b>Amber corners</b>A piece under threat. Gold light marks checks and pins.</p></div>
+ </div>
+ <p><b>Ghost preview.</b> Hover over a legal destination to see the resulting battlefield. On a touchscreen, drag a piece or enable Preview. With Preview on, tap a destination once to inspect it and again to commit.</p>
+ <p><b>Vision lenses.</b> Battlefield shows all attacks. Tension isolates danger. X-Ray reveals pins and skewers behind the first blocking piece. Crystal clears the light for a classic game.</p>
+ <p class="muted">Keyboard: use arrow keys to navigate the board, Enter or Space to select and move, and 1–4 to change lenses. In replay mode, the left and right arrow keys step through the game.</p>
+ <button class="btn primary full" data-close="helpDialog">Return to the board</button>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
